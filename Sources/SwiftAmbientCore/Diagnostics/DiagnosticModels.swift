@@ -108,6 +108,15 @@ public struct LatencyStats: Codable, Equatable {
     public let p99Ms: Double
     public let unit: String
     public let note: String
+
+    public init(sampleCount: Int, p50Ms: Double, p95Ms: Double, p99Ms: Double, unit: String, note: String) {
+        self.sampleCount = sampleCount
+        self.p50Ms = p50Ms
+        self.p95Ms = p95Ms
+        self.p99Ms = p99Ms
+        self.unit = unit
+        self.note = note
+    }
 }
 
 public struct DiagnosticMetricsSnapshot: Codable, Equatable {
