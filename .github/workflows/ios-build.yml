@@ -1,0 +1,51 @@
+name: iOS Build & Test (Swift Ambient Pro iPad)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-and-build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+
+      - name: Run SwiftPM unit tests
+        run: swift test
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: mkdir -p Sources/SwiftAmbientiPadApp/Resources && xcodegen generate
+
+      - name: Build ARM64 Release (unsigned for TrollStore / local signing)
+        run: |
+          xcodebuild -project SwiftAmbientPro-iPad.xcodeproj \
+            -scheme SwiftAmbientPro-iPad \
+            -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            CONFIGURATION_BUILD_DIR="$PWD"/build/Release-iphoneos \
+            build
+
+      - name: Package IPA & SHA-256
+        run: |
+          mkdir -p Payload dist
+          cp -R build/Release-iphoneos/SwiftAmbientPro-iPad.app Payload/
+          zip -r dist/SwiftAmbientPro-iPad-1.0.1-build2.ipa Payload/
+          shasum -a 256 dist/SwiftAmbientPro-iPad-1.0.1-build2.ipa | tee dist/SHA256.txt
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SwiftAmbientPro-iPad-1.0.1-IPA
+          path: dist/

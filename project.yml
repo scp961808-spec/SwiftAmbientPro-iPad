@@ -1,0 +1,62 @@
+name: SwiftAmbientPro-iPad
+options:
+  bundleIdPrefix: com.swiftambientpro.ipad
+  deploymentTarget:
+    iOS: "15.0"
+  xcodeVersion: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.7"
+    TARGETED_DEVICE_FAMILY: "2" # iPad only (iPad Air 2 A8X & iPad Air 3 A12)
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    MARKETING_VERSION: "1.0.1"
+    CURRENT_PROJECT_VERSION: "2"
+    ARCHS: "arm64"
+    ENABLE_BITCODE: "NO"
+    SWIFT_STRICT_CONCURRENCY: "minimal"
+
+packages:
+  SwiftAmbientCore:
+    path: .
+
+targets:
+  SwiftAmbientPro-iPad:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Sources/SwiftAmbientiPadApp
+        excludes:
+          - Resources/Info.plist
+    dependencies:
+      - package: SwiftAmbientCore
+        product: SwiftAmbientCore
+      - sdk: CoreBluetooth.framework
+      - sdk: AVFoundation.framework
+      - sdk: Accelerate.framework
+    info:
+      path: Sources/SwiftAmbientiPadApp/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: "Swift Ambient Pro"
+        CFBundleIdentifier: "com.swiftambientpro.ipad"
+        CFBundleShortVersionString: "1.0.1"
+        CFBundleVersion: "2"
+        LSRequiresIPhoneOS: true
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        NSBluetoothAlwaysUsageDescription: "Necesario para descubrir y controlar el módulo LEDBLE FFE0/FFE1 de las luces ambientales del Suzuki Swift sin conexión a internet."
+        NSMicrophoneUsageDescription: "Necesario para analizar el ritmo musical del estéreo del auto en tiempo real usando únicamente DSP local. No se graba ni transmite audio."
+        UIBackgroundModes:
+          - bluetooth-central
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.swiftambientpro.ipad
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Sources/SwiftAmbientiPadApp/Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
