@@ -3,6 +3,7 @@ name: iOS Build & Test (Swift Ambient Pro iPad)
 on:
   push:
     branches: [main]
+    paths-ignore: ['codemagic.yaml']
   pull_request:
   workflow_dispatch:
 
