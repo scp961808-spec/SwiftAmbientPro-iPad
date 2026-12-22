@@ -8,20 +8,14 @@ on:
 
 jobs:
   test-and-build-ios:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 25
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
-
-      - name: Run SwiftPM unit tests
-        run: swift test
-
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
 
       - name: Generate Xcode project
         run: mkdir -p Sources/SwiftAmbientiPadApp/Resources && xcodegen generate
@@ -49,3 +43,6 @@ jobs:
         with:
           name: SwiftAmbientPro-iPad-1.0.1-IPA
           path: dist/
+
+      - name: Run SwiftPM unit tests
+        run: swift test
