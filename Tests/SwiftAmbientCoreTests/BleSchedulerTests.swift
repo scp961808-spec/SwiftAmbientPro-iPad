@@ -93,9 +93,10 @@ final class BleSchedulerTests: XCTestCase {
 
         let zipData = try Data(contentsOf: result.zipURL)
         let zipText = String(decoding: zipData, as: UTF8.self)
-        XCTAssertTrue(zipText.contains("CBErrorDomain(6/CBError.connectionTimeout)"))
-        XCTAssertFalse(zipText.contains("\"knownCause\" : \"desconocida\""))
-        XCTAssertFalse(zipText.contains("\"knownCause\":\"desconocida\""))
+        let unescaped = zipText.replacingOccurrences(of: "\\/", with: "/")
+        XCTAssertTrue(unescaped.contains("CBErrorDomain(6/CBError.connectionTimeout)"))
+        XCTAssertFalse(unescaped.contains("\"knownCause\" : \"desconocida\""))
+        XCTAssertFalse(unescaped.contains("\"knownCause\":\"desconocida\""))
     }
 
     func testLikelyLedDeviceNameMatchesLedBleElkBledomAndTriones() {
