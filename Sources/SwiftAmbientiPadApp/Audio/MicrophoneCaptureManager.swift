@@ -434,7 +434,7 @@ public final class MicrophoneCaptureManager {
     @objc private func handleRouteChange(_ notification: Notification) {
         let info = notification.userInfo
         let reason: AVAudioSession.RouteChangeReason?
-        if let reasonRaw = info?[AVAudioSession.routeChangeReasonKey] as? UInt {
+        if let reasonRaw = info?[AVAudioSessionRouteChangeReasonKey] as? UInt {
             reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw)
         } else {
             reason = nil
