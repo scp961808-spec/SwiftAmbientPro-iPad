@@ -67,8 +67,8 @@ public struct DeviceBuildInfo: Codable, Equatable {
     public init(
         appName: String = "Swift Ambient Pro iPad Edition",
         bundleIdentifier: String = "com.swiftambientpro.ipad",
-        appVersion: String = "1.0.0",
-        buildNumber: String = "1",
+        appVersion: String = "1.0.2",
+        buildNumber: String = "4",
         schemaVersion: Int = 1,
         deviceModel: String = "iPad Air 2 (Wi-Fi)",
         osVersion: String = "iPadOS 15.x",
@@ -109,7 +109,14 @@ public struct LatencyStats: Codable, Equatable {
     public let unit: String
     public let note: String
 
-    public init(sampleCount: Int, p50Ms: Double, p95Ms: Double, p99Ms: Double, unit: String, note: String) {
+    public init(
+        sampleCount: Int,
+        p50Ms: Double,
+        p95Ms: Double,
+        p99Ms: Double,
+        unit: String,
+        note: String
+    ) {
         self.sampleCount = sampleCount
         self.p50Ms = p50Ms
         self.p95Ms = p95Ms

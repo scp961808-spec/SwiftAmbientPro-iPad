@@ -34,6 +34,7 @@ public struct ThreeBandOutput: Equatable {
 /// No random color jumps; bass always has priority when rhythmic evidence exists.
 public final class ThreeBandMusicEngine {
     public let palette: SixColorMusicPalette
+    private let lock = NSLock()
     private let rhythmicWeights: [Double]
     private let offInSilence: Bool
     private var floorBrightness: Double
@@ -90,10 +91,16 @@ public final class ThreeBandMusicEngine {
     }
 
     public func setFloorBrightness(_ value: Double) {
+        lock.lock(); defer { lock.unlock() }
         floorBrightness = max(0.0, min(0.5, value))
     }
 
     public func reset() {
+        lock.lock(); defer { lock.unlock() }
+        resetLocked()
+    }
+
+    private func resetLocked() {
         reference = [0.008, 0.008, 0.008]
         previous = [0, 0, 0]
         harmonic = [0, 0, 0]
@@ -126,9 +133,10 @@ public final class ThreeBandMusicEngine {
     }
 
     public func observe(_ f: AudioFrameFeatures) {
+        lock.lock(); defer { lock.unlock() }
         let now = f.timestampMs
         if generation != f.captureGeneration {
-            reset()
+            resetLocked()
             generation = f.captureGeneration
         }
         if lastFrameMs >= 0 && now <= lastFrameMs { return }
@@ -250,6 +258,7 @@ public final class ThreeBandMusicEngine {
         maxBrightness: Double,
         controllerCadenceMs: Int64 = 100
     ) -> ThreeBandOutput {
+        lock.lock(); defer { lock.unlock() }
         let dt = dtSeconds.isFinite ? max(0.0, min(0.25, dtSeconds)) : 0.0
         cadenceMs = max(50, min(350, controllerCadenceMs))
         let fresh = lastFrameMs >= 0 && (nowMs - lastFrameMs >= 0) && (nowMs - lastFrameMs <= 450)

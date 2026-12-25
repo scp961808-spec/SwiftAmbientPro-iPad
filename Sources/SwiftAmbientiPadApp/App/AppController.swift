@@ -1,14 +1,27 @@
 #if canImport(SwiftUI)
 import Foundation
 import Combine
+#if canImport(UIKit)
+import UIKit
+#endif
 import SwiftAmbientCore
 
 @MainActor
 public final class AppController: ObservableObject {
+    public static let appVersion = "1.0.2"
+    public static let buildNumber = "4"
+
     @Published public var settings: AppSettings
     @Published public var deviceProfile: DeviceProfile
     @Published public var bleState: BleConnectionState = .disconnected
+    @Published public var bleInitPhase: BleInitPhase = .idle
     @Published public var bleDetail: String = "Desconectado"
+    @Published public var discoveredDevices: [DiscoveredBleDevice] = []
+    @Published public var profileSelection: ProfileSelectionResult?
+    @Published public var compatibleProfileIds: [String] = []
+    @Published public var lastControllerResponseHex: String = "—"
+    @Published public var telemetrySnapshot: BleTelemetryCounters = BleTelemetryCounters()
+
     @Published public var micStatus: MicrophoneStatus = .stopped
     @Published public var micDetail: String = "Micrófono inactivo"
     @Published public var lastRgb: Rgb = Rgb(255, 24, 24)
@@ -33,6 +46,7 @@ public final class AppController: ObservableObject {
     private var lastRenderUptime: Double = ProcessInfo.processInfo.systemUptime
     private var modeUsageSeconds: [String: Double] = [:]
     private var suspendedMusicByThermal = false
+    private var lifecycleObservers: [NSObjectProtocol] = []
 
     public init() {
         let profile = DeviceProfile.detectCurrent()
@@ -46,8 +60,8 @@ public final class AppController: ObservableObject {
 
         self.journal = EventJournal(
             directoryURL: appDir.appendingPathComponent("diagnostics", isDirectory: true),
-            appVersion: "1.0.1",
-            buildNumber: "2",
+            appVersion: Self.appVersion,
+            buildNumber: Self.buildNumber,
             maxTotalBytes: loaded.maxDiagnosticsBytes
         )
         self.journal.setAdvancedDiagnostics(loaded.advancedDiagnosticsEnabled)
@@ -60,6 +74,10 @@ public final class AppController: ObservableObject {
 
         bleManager.delegate = self
         bleManager.setAutoReconnect(loaded.autoReconnectEnabled)
+        bleManager.setDesiredPowerOn(loaded.mode != .off)
+        bleManager.setPreferredProfileId(loaded.preferredProfileId)
+        bleManager.setSelectedPeripheralId(loaded.selectedPeripheralId)
+
         micManager.onFeatures = { [weak self] features in
             guard let self = self else { return }
             self.musicDiagnostics.recordFrame(features)
@@ -84,44 +102,93 @@ public final class AppController: ObservableObject {
         effectsEngine.setNightMode(loaded.nightModeEnabled)
         rhythmEngine.setFloorBrightness(loaded.musicFloorBrightness)
         startRenderLoop(interval: profile.renderIntervalSeconds)
+        registerLifecycleObservers()
         journal.log(
             component: "SYSTEM",
             severity: .info,
             code: "APP_START",
-            message: "Swift Ambient Pro iPad 1.0.1 (build 2) iniciado",
+            message: "Swift Ambient Pro iPad \(Self.appVersion) (build \(Self.buildNumber)) iniciado",
             fields: [
                 "profile": profile.id.rawValue,
                 "machine": profile.hardwareMachine,
                 "ramMB": "\(profile.physicalMemoryMB)",
-                "fftSize": "\(profile.fftSize)"
+                "fftSize": "\(profile.fftSize)",
+                "preferredProtocol": loaded.preferredProfileId,
+                "selectedMaskedId": loaded.selectedPeripheralId.isEmpty ? "ninguno" : FrameUtils.maskIdentifier(loaded.selectedPeripheralId)
             ]
         )
+    }
+
+    deinit {
+        for observer in lifecycleObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     public func connect() { bleManager.startScanAndConnect() }
     public func disconnect() { bleManager.disconnectManually() }
 
+    public func selectDiscoveredDevice(_ device: DiscoveredBleDevice) {
+        settings.selectedPeripheralId = device.id
+        settings.selectedPeripheralName = device.name
+        settings.lastPeripheralMaskedId = device.maskedId
+        settingsStore.save(settings)
+        bleManager.connect(toDeviceId: device.id)
+    }
+
+    public func forgetSelectedDevice() {
+        settings.selectedPeripheralId = ""
+        settings.selectedPeripheralName = ""
+        settings.lastPeripheralMaskedId = "—"
+        settingsStore.save(settings)
+        bleManager.clearSelectedPeripheral()
+    }
+
+    public func selectPreferredProfile(_ profileId: String) {
+        settings.preferredProfileId = profileId
+        settingsStore.save(settings)
+        journal.log(
+            component: "BLE",
+            severity: .info,
+            code: "USER_PROFILE_CHANGE",
+            message: "Usuario seleccionó perfil \(profileId)",
+            fields: ["profileId": profileId]
+        )
+        bleManager.selectProfileManually(profileId)
+    }
+
     public func setMode(_ mode: AppMode) {
         settings.mode = mode
         settingsStore.save(settings)
+        bleManager.advanceModeGeneration()
+        bleManager.setDesiredPowerOn(mode != .off)
         journal.log(component: "MODE", severity: .info, code: "MODE_CHANGE", message: mode.displayName, fields: ["mode": mode.rawValue])
 
         switch mode {
         case .off:
             suspendedMusicByThermal = false
             micManager.stop()
-            bleManager.enqueuePower(on: false)
+            if bleState == .ready { bleManager.enqueuePower(on: false) }
         case .solid:
             suspendedMusicByThermal = false
             micManager.stop()
-            bleManager.enqueuePower(on: true)
-            bleManager.enqueueRgb(settings.solidColor.scaled(Double(settings.brightnessPercent) / 100.0))
+            if bleState == .ready {
+                bleManager.enqueuePower(on: true)
+                bleManager.enqueueBrightness(percent: settings.brightnessPercent)
+                bleManager.enqueueRgb(settings.solidColor.scaled(Double(settings.brightnessPercent) / 100.0))
+            }
         case .effect:
             suspendedMusicByThermal = false
             micManager.stop()
-            bleManager.enqueuePower(on: true)
+            if bleState == .ready {
+                bleManager.enqueuePower(on: true)
+                bleManager.enqueueBrightness(percent: settings.brightnessPercent)
+            }
         case .music:
-            bleManager.enqueuePower(on: true)
+            if bleState == .ready {
+                bleManager.enqueuePower(on: true)
+                bleManager.enqueueBrightness(percent: settings.brightnessPercent)
+            }
             guard !thermalController.activePolicy.suspendMusicDsp else {
                 suspendedMusicByThermal = true
                 micManager.stop()
@@ -131,6 +198,36 @@ public final class AppController: ObservableObject {
             suspendedMusicByThermal = false
             micManager.configure(inputGain: settings.micInputGain, noiseGateMultiplier: settings.micNoiseGateMultiplier)
             micManager.start()
+        }
+    }
+
+    /// Synchronizes desired mode, brightness, and color strictly AFTER initialization completes.
+    /// Respects `.off` so reconnecting never causes unwanted light flashes.
+    private func synchronizeDesiredStateAfterInit() {
+        let mode = settings.mode
+        journal.log(
+            component: "BLE",
+            severity: .info,
+            code: "STATE_SYNC_AFTER_INIT",
+            message: "Sincronizando estado solicitado tras inicialización: \(mode.rawValue)",
+            fields: ["mode": mode.rawValue, "brightness": "\(settings.brightnessPercent)", "color": settings.solidColor.hexString]
+        )
+
+        switch mode {
+        case .off:
+            bleManager.enqueuePower(on: false)
+        case .solid:
+            let scaled = settings.solidColor.scaled(Double(settings.brightnessPercent) / 100.0)
+            lastRgb = settings.solidColor
+            bleManager.enqueuePower(on: true)
+            bleManager.enqueueBrightness(percent: settings.brightnessPercent)
+            bleManager.enqueueRgb(scaled)
+        case .effect:
+            bleManager.enqueuePower(on: true)
+            bleManager.enqueueBrightness(percent: settings.brightnessPercent)
+        case .music:
+            bleManager.enqueuePower(on: true)
+            bleManager.enqueueBrightness(percent: settings.brightnessPercent)
         }
     }
 
@@ -146,7 +243,7 @@ public final class AppController: ObservableObject {
         settings.solidColor = rgb.clamped()
         lastRgb = settings.solidColor
         settingsStore.save(settings)
-        if settings.mode != .off {
+        if settings.mode != .off && bleState == .ready {
             bleManager.enqueueRgb(settings.solidColor.scaled(Double(settings.brightnessPercent) / 100.0))
         }
     }
@@ -154,7 +251,9 @@ public final class AppController: ObservableObject {
     public func updateBrightness(_ percent: Int) {
         settings.brightnessPercent = max(5, min(100, percent))
         settingsStore.save(settings)
-        if bleState == .ready { bleManager.enqueueBrightness(percent: settings.brightnessPercent) }
+        if bleState == .ready && settings.mode != .off {
+            bleManager.enqueueBrightness(percent: settings.brightnessPercent)
+        }
     }
 
     public func updateCycleSeconds(_ seconds: Double) {
@@ -186,14 +285,28 @@ public final class AppController: ObservableObject {
         settings.mode = .solid
         settings.solidColor = rgb
         settings.brightnessPercent = brightness
+        settingsStore.save(settings)
         lastRgb = rgb
         bleManager.enqueuePower(on: true)
         bleManager.enqueueBrightness(percent: brightness)
         bleManager.enqueueRgb(rgb.scaled(Double(brightness) / 100.0))
+        refreshTelemetry()
     }
 
     public func confirmPhysicalOutputManually(label: String) {
-        bleManager.recordManualPhysicalConfirmation(note: "Usuario confirmó visualmente: \(label) (\(lastRgb.hexString))")
+        let profileId = profileSelection?.profileId ?? settings.preferredProfileId
+        bleManager.recordManualPhysicalConfirmation(note: "Usuario confirmó visualmente: \(label) (\(lastRgb.hexString)) [perfil=\(profileId)]")
+        refreshTelemetry()
+    }
+
+    public func reportNoPhysicalChangeManually() {
+        let profileId = profileSelection?.profileId ?? settings.preferredProfileId
+        bleManager.recordManualNoChangeReport(note: "Usuario reportó: NO CAMBIÓ NADA tras enviar \(lastRgb.hexString) [perfil=\(profileId)]")
+        refreshTelemetry()
+    }
+
+    public func refreshTelemetry() {
+        telemetrySnapshot = bleManager.telemetrySnapshot()
     }
 
     public func exportDiagnostics(onlyLastSession: Bool = false) {
@@ -208,11 +321,11 @@ public final class AppController: ObservableObject {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         let exportDir = docs.appendingPathComponent("Exports", isDirectory: true)
         let device = DeviceBuildInfo(
-            appVersion: "1.0.1",
-            buildNumber: "2",
+            appVersion: Self.appVersion,
+            buildNumber: Self.buildNumber,
             deviceModel: "\(deviceProfile.displayName) [\(deviceProfile.hardwareMachine)]",
             osVersion: deviceProfile.osVersion,
-            functionalState: bleState.rawValue
+            functionalState: "\(bleState.rawValue)/\(bleInitPhase.rawValue)"
         )
 
         DispatchQueue.global(qos: .utility).async { [weak self] in
@@ -248,10 +361,55 @@ public final class AppController: ObservableObject {
         exportStatusMessage = "Registros borrados manualmente."
     }
 
+    public func handleLifecycleCleanExit(trigger: String) {
+        #if canImport(UIKit)
+        var bgTask: UIBackgroundTaskIdentifier = .invalid
+        bgTask = UIApplication.shared.beginBackgroundTask(withName: "FlushEventJournal") {
+            if bgTask != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTask)
+                bgTask = .invalid
+            }
+        }
+        journal.markCleanShutdown(reason: trigger)
+        if bgTask != .invalid {
+            UIApplication.shared.endBackgroundTask(bgTask)
+            bgTask = .invalid
+        }
+        #else
+        journal.markCleanShutdown(reason: trigger)
+        #endif
+    }
+
     public func onAppWillTerminate() {
         micManager.stop()
         renderTimer?.invalidate()
-        journal.markCleanShutdown()
+        journal.markCleanShutdown(reason: "will_terminate")
+    }
+
+    private func registerLifecycleObservers() {
+        #if canImport(UIKit)
+        let nc = NotificationCenter.default
+        lifecycleObservers.append(
+            nc.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.handleLifecycleCleanExit(trigger: "will_resign_active") }
+            }
+        )
+        lifecycleObservers.append(
+            nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.handleLifecycleCleanExit(trigger: "did_enter_background") }
+            }
+        )
+        lifecycleObservers.append(
+            nc.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.onAppWillTerminate() }
+            }
+        )
+        lifecycleObservers.append(
+            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.journal.markSessionResumed() }
+            }
+        )
+        #endif
     }
 
     private func startRenderLoop(interval: TimeInterval) {
@@ -266,6 +424,7 @@ public final class AppController: ObservableObject {
         let dt = max(0.01, min(0.5, now - lastRenderUptime))
         lastRenderUptime = now
         modeUsageSeconds[settings.mode.rawValue, default: 0] += dt
+        telemetrySnapshot = bleManager.telemetrySnapshot()
 
         let reported = mapThermal(ProcessInfo.processInfo.thermalState)
         let (policy, thermalChanged) = thermalController.update(reportedLevel: reported, monotonicSeconds: now)
@@ -358,16 +517,55 @@ extension AppController: CoreBluetoothManagerDelegate {
         Task { @MainActor in
             self.bleState = state
             self.bleDetail = detail
+            self.refreshTelemetry()
         }
     }
 
-    nonisolated public func bleManager(_ manager: CoreBluetoothManager, didDiscoverPeripheralName name: String, maskedId: String, rssi: Int) {
+    nonisolated public func bleManager(_ manager: CoreBluetoothManager, didUpdateDiscoveredDevices devices: [DiscoveredBleDevice]) {
         Task { @MainActor in
-            self.settings.lastPeripheralMaskedId = maskedId
-            self.bleDetail = "Encontrado: \(name) (\(rssi) dBm)"
+            self.discoveredDevices = devices
         }
     }
 
-    nonisolated public func bleManager(_ manager: CoreBluetoothManager, didConfirmWrite commandId: UInt64, latencyMs: Int64) {}
+    nonisolated public func bleManager(_ manager: CoreBluetoothManager, didSelectProfile result: ProfileSelectionResult) {
+        Task { @MainActor in
+            self.profileSelection = result
+            self.compatibleProfileIds = result.compatibleProfileIds
+            self.refreshTelemetry()
+        }
+    }
+
+    nonisolated public func bleManager(_ manager: CoreBluetoothManager, didChangeInitPhase phase: BleInitPhase, detail: String) {
+        Task { @MainActor in
+            self.bleInitPhase = phase
+            self.refreshTelemetry()
+        }
+    }
+
+    nonisolated public func bleManager(_ manager: CoreBluetoothManager, didFinishInitialization profile: ProtocolEncoder) {
+        Task { @MainActor in
+            self.refreshTelemetry()
+            let masked = self.telemetrySnapshot.lastPeripheralMaskedId
+            if masked != "—" && masked != self.settings.lastPeripheralMaskedId {
+                self.settings.lastPeripheralMaskedId = masked
+                self.settingsStore.save(self.settings)
+            }
+            self.synchronizeDesiredStateAfterInit()
+            self.refreshTelemetry()
+        }
+    }
+
+    nonisolated public func bleManager(_ manager: CoreBluetoothManager, didConfirmWrite commandId: UInt64, latencyMs: Int64) {
+        Task { @MainActor in
+            self.refreshTelemetry()
+        }
+    }
+
+    nonisolated public func bleManager(_ manager: CoreBluetoothManager, didReceiveControllerResponse hex: String) {
+        Task { @MainActor in
+            self.lastControllerResponseHex = hex
+            self.refreshTelemetry()
+        }
+    }
 }
 #endif

@@ -9,8 +9,8 @@ settings:
     SWIFT_VERSION: "5.7"
     TARGETED_DEVICE_FAMILY: "2" # iPad only (iPad Air 2 A8X & iPad Air 3 A12)
     IPHONEOS_DEPLOYMENT_TARGET: "15.0"
-    MARKETING_VERSION: "1.0.1"
-    CURRENT_PROJECT_VERSION: "2"
+    MARKETING_VERSION: "1.0.2"
+    CURRENT_PROJECT_VERSION: "4"
     ARCHS: "arm64"
     ENABLE_BITCODE: "NO"
     SWIFT_STRICT_CONCURRENCY: "minimal"
@@ -39,8 +39,8 @@ targets:
       properties:
         CFBundleDisplayName: "Swift Ambient Pro"
         CFBundleIdentifier: "com.swiftambientpro.ipad"
-        CFBundleShortVersionString: "1.0.1"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "1.0.2"
+        CFBundleVersion: "4"
         LSRequiresIPhoneOS: true
         UIRequiresFullScreen: true
         UISupportedInterfaceOrientations~ipad:

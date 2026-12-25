@@ -41,13 +41,67 @@ public struct ProtocolCapabilities: Codable, Equatable {
     }
 }
 
+public struct DiscoveredGattCharacteristic: Codable, Equatable {
+    public let uuid: String
+    public let properties: [String]
+
+    public init(uuid: String, properties: [String] = []) {
+        self.uuid = uuid
+        self.properties = properties
+    }
+
+    public var canWrite: Bool {
+        properties.isEmpty || properties.contains("write") || properties.contains("writeWithoutResponse")
+    }
+
+    public var canNotify: Bool {
+        properties.contains("notify") || properties.contains("indicate")
+    }
+}
+
 public struct DiscoveredGattService: Codable, Equatable {
     public let uuid: String
     public let characteristicUUIDs: [String]
+    public let characteristics: [DiscoveredGattCharacteristic]
 
-    public init(uuid: String, characteristicUUIDs: [String] = []) {
+    public init(
+        uuid: String,
+        characteristicUUIDs: [String] = [],
+        characteristics: [DiscoveredGattCharacteristic] = []
+    ) {
         self.uuid = uuid
-        self.characteristicUUIDs = characteristicUUIDs
+        if characteristics.isEmpty {
+            self.characteristicUUIDs = characteristicUUIDs
+            self.characteristics = characteristicUUIDs.map { DiscoveredGattCharacteristic(uuid: $0) }
+        } else {
+            self.characteristics = characteristics
+            self.characteristicUUIDs = characteristicUUIDs.isEmpty ? characteristics.map { $0.uuid } : characteristicUUIDs
+        }
+    }
+}
+
+public struct ProfileSelectionResult: Codable, Equatable {
+    public let profileId: String
+    public let requestedProfileId: String?
+    public let appliedReason: String
+    public let usedFallback: Bool
+    public let mismatchReason: String?
+    public let compatibleProfileIds: [String]
+
+    public init(
+        profileId: String,
+        requestedProfileId: String?,
+        appliedReason: String,
+        usedFallback: Bool,
+        mismatchReason: String?,
+        compatibleProfileIds: [String]
+    ) {
+        self.profileId = profileId
+        self.requestedProfileId = requestedProfileId
+        self.appliedReason = appliedReason
+        self.usedFallback = usedFallback
+        self.mismatchReason = mismatchReason
+        self.compatibleProfileIds = compatibleProfileIds
     }
 }
 
@@ -85,7 +139,7 @@ public extension ProtocolEncoder {
 public struct LedBleFfe0Profile: ProtocolEncoder {
     public let id: String
     public let displayName: String
-    public let version = "1.0.0"
+    public let version = "1.0.2"
     public let serviceUUID = "0000FFE0-0000-1000-8000-00805F9B34FB"
     public let writeCharUUID = "0000FFE1-0000-1000-8000-00805F9B34FB"
     public let notifyCharUUID: String? = "0000FFE1-0000-1000-8000-00805F9B34FB"
@@ -107,7 +161,7 @@ public struct LedBleFfe0Profile: ProtocolEncoder {
 
     public init(
         id: String = "ledble_ffe0_v1",
-        displayName: String = "LEDBLE FFE0/FFE1 (canal FF)",
+        displayName: String = "LEDBLE FFE0/FFE1 (7E canal FF)",
         rgbChannelByte: UInt8 = 0xFF
     ) {
         self.id = id
@@ -120,7 +174,7 @@ public struct LedBleFfe0Profile: ProtocolEncoder {
             return false
         }
         return name.range(
-            of: "^(LED[_ ]?BLE|LEDSTAGE|LEDLIGHT|LEDCAR-00)",
+            of: "^(LED[-_ ]?BLE|LEDSTAGE|LEDLIGHT|LEDCAR-00|TRIONES)",
             options: [.regularExpression, .caseInsensitive]
         ) != nil
     }
@@ -158,11 +212,12 @@ public struct LedBleFfe0Profile: ProtocolEncoder {
     }
 }
 
-/// Secondary documented candidate for LEDDMX-00/01/03 and LEDCAR-01 (`7B FF ... BF`).
+/// Secondary documented candidate for LEDDMX-00/01/03 and LEDCAR-01+ (`7B FF ... BF`).
+/// Explicitly excludes `LEDCAR-00`, which belongs to the LEDBLE candidate family.
 public struct LedDmx7bProfile: ProtocolEncoder {
     public let id = "leddmx_7b_v1"
-    public let displayName = "LEDDMX / LEDCAR-01 (7B FFE0/FFE1)"
-    public let version = "1.0.0"
+    public let displayName = "LEDDMX / LEDCAR-01+ (7B FFE0/FFE1)"
+    public let version = "1.0.2"
     public let serviceUUID = "0000FFE0-0000-1000-8000-00805F9B34FB"
     public let writeCharUUID = "0000FFE1-0000-1000-8000-00805F9B34FB"
     public let notifyCharUUID: String? = "0000FFE1-0000-1000-8000-00805F9B34FB"
@@ -187,7 +242,14 @@ public struct LedDmx7bProfile: ProtocolEncoder {
         guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
             return false
         }
-        return name.range(of: "^(LEDDMX|LEDCAR)", options: [.regularExpression, .caseInsensitive]) != nil
+        // Exclude LEDCAR-00 explicitly so it is never misclassified as LEDDMX 7B.
+        if name.range(of: "^LEDCAR-00(\\b|-)", options: [.regularExpression, .caseInsensitive]) != nil {
+            return false
+        }
+        return name.range(
+            of: "^(LEDDMX|LEDCAR-(?!00(\\b|-))[0-9]{2})",
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil
     }
 
     public func handshakeFrames(date: Date = Date(), calendar: Calendar = .current) -> [[UInt8]] {
@@ -222,7 +284,7 @@ public struct LedDmx7bProfile: ProtocolEncoder {
 public struct ElkBledomFff0Profile: ProtocolEncoder {
     public let id = "elk_fff0_v1"
     public let displayName = "ELK / MELK (FFF0/FFF3)"
-    public let version = "1.0.0"
+    public let version = "1.0.2"
     public let serviceUUID = "0000FFF0-0000-1000-8000-00805F9B34FB"
     public let writeCharUUID = "0000FFF3-0000-1000-8000-00805F9B34FB"
     public let notifyCharUUID: String? = "0000FFF4-0000-1000-8000-00805F9B34FB"
@@ -267,8 +329,8 @@ public struct ElkBledomFff0Profile: ProtocolEncoder {
 
 public enum ProtocolRegistry {
     public static let profiles: [ProtocolEncoder] = [
-        LedBleFfe0Profile(id: "ledble_ffe0_v1", displayName: "LEDBLE FFE0/FFE1 (canal FF)", rgbChannelByte: 0xFF),
-        LedBleFfe0Profile(id: "ledble_ffe0_ch0_v1", displayName: "LEDBLE FFE0/FFE1 (canal 00 / todas)", rgbChannelByte: 0x00),
+        LedBleFfe0Profile(id: "ledble_ffe0_v1", displayName: "LEDBLE FFE0/FFE1 (7E canal FF)", rgbChannelByte: 0xFF),
+        LedBleFfe0Profile(id: "ledble_ffe0_ch0_v1", displayName: "LEDBLE FFE0/FFE1 (7E canal 00 / todas)", rgbChannelByte: 0x00),
         LedDmx7bProfile(),
         ElkBledomFff0Profile()
     ]
@@ -278,8 +340,24 @@ public enum ProtocolRegistry {
     }
 
     public static func byId(_ id: String?) -> ProtocolEncoder? {
-        guard let id = id else { return nil }
+        guard let id = id?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
+            return nil
+        }
         return profiles.first { $0.id == id }
+    }
+
+    public static func shortUUID(_ uuid: String) -> String {
+        let upper = uuid.uppercased()
+        if upper.hasPrefix("0000") && upper.hasSuffix("-0000-1000-8000-00805F9B34FB") && upper.count == 36 {
+            let start = upper.index(upper.startIndex, offsetBy: 4)
+            let end = upper.index(upper.startIndex, offsetBy: 8)
+            return String(upper[start..<end])
+        }
+        return upper
+    }
+
+    public static func uuidMatches(_ lhs: String, _ rhs: String) -> Bool {
+        shortUUID(lhs) == shortUUID(rhs)
     }
 
     public static func isLikelyLedDeviceName(_ name: String?) -> Bool {
@@ -287,31 +365,116 @@ public enum ProtocolRegistry {
             return false
         }
         return name.range(
-            of: "^(LED[_ ]?BLE|LEDSTAGE|LEDLIGHT|LEDDMX|LEDCAR|LEDSMART|ELK-|MELK|XSL-|CLK-)",
+            of: "^(LED[-_ ]?BLE|LEDSTAGE|LEDLIGHT|LEDDMX|LEDCAR|LEDSMART|ELK[-_ ]?|MELK|TRIONES|QHM-|XSL-|CLK-|BLEDOM)",
             options: [.regularExpression, .caseInsensitive]
         ) != nil
     }
 
-    /// Prioritizes real GATT evidence over advertised name alone.
+    public static func isCompatible(profile: ProtocolEncoder, with services: [DiscoveredGattService]) -> Bool {
+        guard let service = services.first(where: { uuidMatches($0.uuid, profile.serviceUUID) }) else {
+            return false
+        }
+        if service.characteristics.isEmpty {
+            // Only service UUIDs are known so far.
+            return true
+        }
+        return service.characteristics.contains {
+            uuidMatches($0.uuid, profile.writeCharUUID) && $0.canWrite
+        }
+    }
+
+    public static func compatibleProfiles(for services: [DiscoveredGattService]) -> [ProtocolEncoder] {
+        profiles.filter { isCompatible(profile: $0, with: services) }
+    }
+
+    /// Selects a protocol deterministically using:
+    /// 1) Explicit `preferredProfileId` when compatible with discovered GATT services/characteristics.
+    /// 2) Clear incompatibility reason when the preferred profile does not match.
+    /// 3) Name-based match among compatible profiles (with `LEDCAR-00` scoped to LEDBLE).
+    /// 4) First compatible profile (or default profile if no GATT services matched).
+    /// Never performs protocol sweeping or claims a physical match from GATT alone.
+    public static func selectProfile(
+        preferredProfileId: String?,
+        deviceName: String?,
+        services: [DiscoveredGattService]
+    ) -> ProfileSelectionResult {
+        let trimmedPref = preferredProfileId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let requestedId = (trimmedPref?.isEmpty == false) ? trimmedPref : nil
+        let compatible = compatibleProfiles(for: services)
+        let compatibleIds = compatible.map { $0.id }
+
+        if let reqId = requestedId {
+            guard let reqProfile = byId(reqId) else {
+                let fallback = chooseBestCompatible(compatible: compatible, deviceName: deviceName)
+                return ProfileSelectionResult(
+                    profileId: fallback.profile.id,
+                    requestedProfileId: reqId,
+                    appliedReason: fallback.reason,
+                    usedFallback: true,
+                    mismatchReason: "El perfil solicitado '\(reqId)' no existe en el registro.",
+                    compatibleProfileIds: compatibleIds
+                )
+            }
+
+            if compatible.contains(where: { $0.id == reqProfile.id }) {
+                return ProfileSelectionResult(
+                    profileId: reqProfile.id,
+                    requestedProfileId: reqId,
+                    appliedReason: "preferencia_explicita_compatible",
+                    usedFallback: false,
+                    mismatchReason: nil,
+                    compatibleProfileIds: compatibleIds
+                )
+            } else {
+                let reqSvcShort = shortUUID(reqProfile.serviceUUID)
+                let reqCharShort = shortUUID(reqProfile.writeCharUUID)
+                let foundSvcs = services.map { shortUUID($0.uuid) }.joined(separator: ", ")
+                let mismatch = "El perfil solicitado '\(reqId)' requiere \(reqSvcShort)/\(reqCharShort) con escritura, pero se descubrió: [\(foundSvcs.isEmpty ? "ninguno" : foundSvcs)]."
+                let fallback = chooseBestCompatible(compatible: compatible, deviceName: deviceName)
+                return ProfileSelectionResult(
+                    profileId: fallback.profile.id,
+                    requestedProfileId: reqId,
+                    appliedReason: fallback.reason,
+                    usedFallback: true,
+                    mismatchReason: mismatch,
+                    compatibleProfileIds: compatibleIds
+                )
+            }
+        }
+
+        let chosen = chooseBestCompatible(compatible: compatible, deviceName: deviceName)
+        return ProfileSelectionResult(
+            profileId: chosen.profile.id,
+            requestedProfileId: nil,
+            appliedReason: chosen.reason,
+            usedFallback: compatible.isEmpty,
+            mismatchReason: compatible.isEmpty ? "No se encontraron servicios GATT compatibles." : nil,
+            compatibleProfileIds: compatibleIds
+        )
+    }
+
+    private static func chooseBestCompatible(
+        compatible: [ProtocolEncoder],
+        deviceName: String?
+    ) -> (profile: ProtocolEncoder, reason: String) {
+        if !compatible.isEmpty {
+            if let byName = compatible.first(where: { $0.matchesName(deviceName) }) {
+                return (byName, "coincidencia_nombre_y_gatt")
+            }
+            return (compatible[0], "primer_perfil_compatible_gatt")
+        }
+        if let byName = profiles.first(where: { $0.matchesName(deviceName) }) {
+            return (byName, "coincidencia_solo_nombre_sin_gatt")
+        }
+        return (defaultProfile(), "predeterminado_sin_coincidencia")
+    }
+
+    /// Backward-compatible convenience wrapper (no explicit preference).
     public static func selectCandidate(
         deviceName: String?,
         services: [DiscoveredGattService]
     ) -> ProtocolEncoder {
-        let uuids = Set(services.map { $0.uuid.lowercased() })
-        let hasFfe0 = uuids.contains { $0.hasPrefix("0000ffe0") || $0 == "ffe0" }
-        let hasFff0 = uuids.contains { $0.hasPrefix("0000fff0") || $0 == "fff0" }
-
-        if hasFfe0 {
-            if let name = deviceName?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !name.isEmpty,
-               name.range(of: "^(LEDDMX|LEDCAR)", options: [.regularExpression, .caseInsensitive]) != nil {
-                return profiles.first { $0.id == "leddmx_7b_v1" } ?? defaultProfile()
-            }
-            return profiles.first { $0.id == "ledble_ffe0_v1" } ?? defaultProfile()
-        }
-        if hasFff0 {
-            return profiles.first { $0.id == "elk_fff0_v1" } ?? defaultProfile()
-        }
-        return profiles.first { $0.matchesName(deviceName) } ?? defaultProfile()
+        let result = selectProfile(preferredProfileId: nil, deviceName: deviceName, services: services)
+        return byId(result.profileId) ?? defaultProfile()
     }
 }

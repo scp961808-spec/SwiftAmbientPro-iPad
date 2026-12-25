@@ -26,6 +26,9 @@ public struct AppSettings: Codable, Equatable {
     public var autoReconnectEnabled: Bool
     public var preferredProfileId: String
     public var lastPeripheralMaskedId: String
+    /// Internal saved CoreBluetooth peripheral UUID string (redacted in `anonymizedCopy()`).
+    public var selectedPeripheralId: String
+    public var selectedPeripheralName: String
     public var micInputGain: Double
     public var micNoiseGateMultiplier: Double
     public var musicFloorBrightness: Double
@@ -44,6 +47,8 @@ public struct AppSettings: Codable, Equatable {
         autoReconnectEnabled: true,
         preferredProfileId: "ledble_ffe0_v1",
         lastPeripheralMaskedId: "—",
+        selectedPeripheralId: "",
+        selectedPeripheralName: "",
         micInputGain: 1.0,
         micNoiseGateMultiplier: 1.45,
         musicFloorBrightness: 0.10,
@@ -69,6 +74,8 @@ public struct AppSettings: Codable, Equatable {
         autoReconnectEnabled: Bool,
         preferredProfileId: String,
         lastPeripheralMaskedId: String,
+        selectedPeripheralId: String = "",
+        selectedPeripheralName: String = "",
         micInputGain: Double,
         micNoiseGateMultiplier: Double,
         musicFloorBrightness: Double,
@@ -86,6 +93,8 @@ public struct AppSettings: Codable, Equatable {
         self.autoReconnectEnabled = autoReconnectEnabled
         self.preferredProfileId = preferredProfileId
         self.lastPeripheralMaskedId = lastPeripheralMaskedId
+        self.selectedPeripheralId = selectedPeripheralId
+        self.selectedPeripheralName = selectedPeripheralName
         self.micInputGain = max(0.25, min(4.0, micInputGain))
         self.micNoiseGateMultiplier = max(1.0, min(4.0, micNoiseGateMultiplier))
         self.musicFloorBrightness = max(0.0, min(0.5, musicFloorBrightness))
@@ -95,9 +104,35 @@ public struct AppSettings: Codable, Equatable {
         self.maxDiagnosticsBytes = max(1 * 1024 * 1024, maxDiagnosticsBytes)
     }
 
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppSettings.default
+        self.init(
+            mode: try c.decodeIfPresent(AppMode.self, forKey: .mode) ?? d.mode,
+            selectedEffectId: try c.decodeIfPresent(String.self, forKey: .selectedEffectId) ?? d.selectedEffectId,
+            effectCycleSeconds: try c.decodeIfPresent(Double.self, forKey: .effectCycleSeconds) ?? d.effectCycleSeconds,
+            solidColor: try c.decodeIfPresent(Rgb.self, forKey: .solidColor) ?? d.solidColor,
+            brightnessPercent: try c.decodeIfPresent(Int.self, forKey: .brightnessPercent) ?? d.brightnessPercent,
+            nightModeEnabled: try c.decodeIfPresent(Bool.self, forKey: .nightModeEnabled) ?? d.nightModeEnabled,
+            autoReconnectEnabled: try c.decodeIfPresent(Bool.self, forKey: .autoReconnectEnabled) ?? d.autoReconnectEnabled,
+            preferredProfileId: try c.decodeIfPresent(String.self, forKey: .preferredProfileId) ?? d.preferredProfileId,
+            lastPeripheralMaskedId: try c.decodeIfPresent(String.self, forKey: .lastPeripheralMaskedId) ?? d.lastPeripheralMaskedId,
+            selectedPeripheralId: try c.decodeIfPresent(String.self, forKey: .selectedPeripheralId) ?? "",
+            selectedPeripheralName: try c.decodeIfPresent(String.self, forKey: .selectedPeripheralName) ?? "",
+            micInputGain: try c.decodeIfPresent(Double.self, forKey: .micInputGain) ?? d.micInputGain,
+            micNoiseGateMultiplier: try c.decodeIfPresent(Double.self, forKey: .micNoiseGateMultiplier) ?? d.micNoiseGateMultiplier,
+            musicFloorBrightness: try c.decodeIfPresent(Double.self, forKey: .musicFloorBrightness) ?? d.musicFloorBrightness,
+            offInSilence: try c.decodeIfPresent(Bool.self, forKey: .offInSilence) ?? d.offInSilence,
+            favorites: try c.decodeIfPresent([Rgb].self, forKey: .favorites) ?? d.favorites,
+            advancedDiagnosticsEnabled: try c.decodeIfPresent(Bool.self, forKey: .advancedDiagnosticsEnabled) ?? d.advancedDiagnosticsEnabled,
+            maxDiagnosticsBytes: try c.decodeIfPresent(Int64.self, forKey: .maxDiagnosticsBytes) ?? d.maxDiagnosticsBytes
+        )
+    }
+
     public func anonymizedCopy() -> AppSettings {
         var copy = self
         copy.lastPeripheralMaskedId = FrameUtils.maskIdentifier(lastPeripheralMaskedId)
+        copy.selectedPeripheralId = selectedPeripheralId.isEmpty ? "" : FrameUtils.maskIdentifier(selectedPeripheralId)
         return copy
     }
 }

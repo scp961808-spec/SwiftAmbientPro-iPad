@@ -69,7 +69,7 @@ public final class DiagnosticExporter {
         dateFmt.dateFormat = "yyyy-MM-dd"
         dateFmt.timeZone = TimeZone(secondsFromGMT: 0)
         let dateStr = dateFmt.string(from: Date())
-        let buildPadded = String(format: "%03d", Int(deviceBuild.buildNumber) ?? 2)
+        let buildPadded = String(format: "%03d", Int(deviceBuild.buildNumber) ?? 4)
         let zipName = "swift-ipad-diagnostico-\(dateStr)-build\(buildPadded).zip"
         let finalURL = outputDirectory.appendingPathComponent(zipName)
         let tempZipURL = outputDirectory.appendingPathComponent(zipName + ".tmp")
@@ -108,6 +108,17 @@ public final class DiagnosticExporter {
             if ev.severity == .error || ev.severity == .fatal { errorCount += 1 }
             if ev.severity == .warn || ev.severity == .error || ev.severity == .fatal {
                 if incidents.count >= 120 { incidents.removeFirst() }
+                let resolvedCause: String
+                if let cause = ev.fields["cause"], !cause.isEmpty {
+                    resolvedCause = cause
+                } else if let domain = ev.fields["errorDomain"], !domain.isEmpty {
+                    let code = ev.fields["errorCode"] ?? "?"
+                    resolvedCause = "\(domain)(\(code))"
+                } else if let reason = ev.fields["reason"], !reason.isEmpty {
+                    resolvedCause = reason
+                } else {
+                    resolvedCause = "desconocida"
+                }
                 incidents.append(
                     IncidentRecord(
                         timestampUtc: ev.timestampUtc,
@@ -116,7 +127,7 @@ public final class DiagnosticExporter {
                         component: ev.component,
                         code: ev.code,
                         message: ev.message,
-                        knownCause: ev.fields["cause"] ?? "desconocida"
+                        knownCause: resolvedCause
                     )
                 )
             }
@@ -198,7 +209,7 @@ public final class DiagnosticExporter {
         """
 
         let readmeMd = """
-        # Formato de diagnóstico — Swift Ambient Pro iPad Edition v1.0.1
+        # Formato de diagnóstico — Swift Ambient Pro iPad Edition v\(deviceBuild.appVersion)
 
         Exportación realizada por streaming con buffers de 64 KB y archivos temporales.
         `writesWithoutResponse` nunca se contabiliza como confirmación GATT.

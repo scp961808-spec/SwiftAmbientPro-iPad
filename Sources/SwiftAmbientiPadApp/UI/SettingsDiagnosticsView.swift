@@ -10,6 +10,70 @@ struct SettingsDiagnosticsView: View {
 
     var body: some View {
         Form {
+            Section(header: Text("Dispositivo y protocolo BLE (sin barrido automático)")) {
+                HStack {
+                    Text("Controlador guardado")
+                    Spacer()
+                    Text(controller.settings.selectedPeripheralName.isEmpty ? controller.settings.lastPeripheralMaskedId : "\(controller.settings.selectedPeripheralName) (\(controller.settings.lastPeripheralMaskedId))")
+                        .foregroundColor(.secondary)
+                }
+
+                if !controller.settings.selectedPeripheralId.isEmpty {
+                    Button("Olvidar controlador guardado") {
+                        controller.forgetSelectedDevice()
+                    }
+                    .foregroundColor(.orange)
+                }
+
+                Picker("Perfil de protocolo preferido", selection: Binding(
+                    get: { controller.settings.preferredProfileId },
+                    set: { controller.selectPreferredProfile($0) }
+                )) {
+                    ForEach(ProtocolRegistry.profiles, id: \.id) { profile in
+                        let compatible = controller.compatibleProfileIds.isEmpty || controller.compatibleProfileIds.contains(profile.id)
+                        Text(compatible ? profile.displayName : "\(profile.displayName) [no compatible]")
+                            .tag(profile.id)
+                    }
+                }
+
+                if let selection = controller.profileSelection {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Aplicado: \(selection.profileId) (\(selection.appliedReason))")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        if let mismatch = selection.mismatchReason, !mismatch.isEmpty {
+                            Text(mismatch)
+                                .font(.caption)
+                                .foregroundColor(.orange)
+                        }
+                    }
+                }
+
+                if !controller.discoveredDevices.isEmpty {
+                    ForEach(controller.discoveredDevices) { device in
+                        Button(action: { controller.selectDiscoveredDevice(device) }) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(device.name)
+                                        .font(.subheadline.bold())
+                                    Text("\(device.maskedId) • \(device.rssi) dBm • \(device.advertisedServices.joined(separator: ", "))")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                                Spacer()
+                                Text(device.isLikelyLed ? "Candidato LED" : "BLE")
+                                    .font(.caption)
+                                    .foregroundColor(device.isLikelyLed ? .green : .secondary)
+                            }
+                        }
+                    }
+                } else {
+                    Text("Pulsa Conectar para escanear dispositivos BLE compatibles (FFE0/FFF0).")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+
             Section(header: Text("Ambiente y seguridad")) {
                 Toggle("Modo nocturno antideslumbramiento", isOn: Binding(
                     get: { controller.settings.nightModeEnabled },
@@ -29,6 +93,13 @@ struct SettingsDiagnosticsView: View {
             }
 
             Section(header: Text("Micrófono (DSP exclusivo, sin grabación)")) {
+                HStack {
+                    Text("Estado de captura")
+                    Spacer()
+                    Text(controller.micDetail)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
                 VStack(alignment: .leading) {
                     Text(String(format: "Ganancia de entrada: %.2fx", controller.settings.micInputGain))
                     Slider(

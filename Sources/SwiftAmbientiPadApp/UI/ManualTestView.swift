@@ -5,15 +5,17 @@ import SwiftAmbientCore
 struct ManualTestView: View {
     @EnvironmentObject var controller: AppController
     @State private var testBrightness: Double = 60
-    @State private var lastConfirmedLabel: String = "—"
+    @State private var lastObservationLabel: String = "Pendiente"
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 16) {
             Text("Panel de prueba manual (solo vehículo detenido)")
                 .font(.title2.bold())
-            Text("La confirmación BLE GATT o escritura sin respuesta NO prueba el color físico emitido. Pulsa \"Confirmar visualmente\" solo si la tira RGB muestra el color esperado.")
+            Text("La confirmación BLE GATT o escritura sin respuesta NO prueba que el controlador aceptó el comando ni que las luces cambiaron. Registra solo lo que veas físicamente.")
                 .font(.subheadline)
                 .foregroundColor(.orange)
+
+            sessionSummaryBox
 
             HStack {
                 Text("Brillo de prueba: \(Int(testBrightness))%")
@@ -33,36 +35,77 @@ struct ManualTestView: View {
                     Text("APAGAR")
                         .font(.headline)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 28)
+                        .padding(.vertical, 24)
                         .background(Color.gray.opacity(0.3))
                         .foregroundColor(.white)
                         .cornerRadius(12)
                 }
             }
+            .disabled(controller.bleState != .ready)
 
-            HStack {
+            HStack(spacing: 12) {
                 Button(action: {
-                    lastConfirmedLabel = controller.lastRgb.hexString
-                    controller.confirmPhysicalOutputManually(label: lastConfirmedLabel)
+                    lastObservationLabel = "Confirmado: \(controller.lastRgb.hexString)"
+                    controller.confirmPhysicalOutputManually(label: controller.lastRgb.hexString)
                 }) {
-                    Label("Confirmar visualmente color actual (\(controller.lastRgb.hexString))", systemImage: "checkmark.seal.fill")
+                    Label("Confirmar visualmente (\(controller.lastRgb.hexString))", systemImage: "checkmark.seal.fill")
                         .font(.headline)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.green)
 
+                Button(action: {
+                    lastObservationLabel = "No cambió nada (\(controller.lastRgb.hexString))"
+                    controller.reportNoPhysicalChangeManually()
+                }) {
+                    Label("No cambió nada", systemImage: "xmark.octagon.fill")
+                        .font(.headline)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+
                 Spacer()
-                Text("Última confirmación física manual: \(lastConfirmedLabel)")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
             }
             .padding()
             .background(Color.white.opacity(0.05))
             .cornerRadius(12)
 
+            Text("Última observación manual: \(lastObservationLabel)")
+                .font(.caption)
+                .foregroundColor(.secondary)
+
             Spacer()
         }
         .padding(24)
+    }
+
+    private var sessionSummaryBox: some View {
+        let tel = controller.telemetrySnapshot
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("Estado: \(controller.bleState.displayName) • Fase init: \(controller.bleInitPhase.displayName)")
+                .font(.subheadline.bold())
+            Text("Dispositivo: \(controller.settings.lastPeripheralMaskedId) • Perfil aplicado: \(tel.appliedProfileId) (solicitado: \(tel.requestedProfileId))")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            Text("Motivo: \(tel.profileSelectionReason) • Char TX: \(tel.activeWriteCharUUID) (\(tel.activeWriteMode)) • Char RX: \(tel.activeNotifyCharUUID)")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            Text("Enviadas: \(tel.sent) • Sin resp: \(tel.writesWithoutResponse) • GATT ACK: \(tel.confirmedByGatt) • Resp. controlador: \(tel.controllerResponses) • Confirmadas: \(tel.manualPhysicalConfirmations) • Sin cambio: \(tel.manualNoChangeReports)")
+                .font(.caption.monospacedDigit())
+                .foregroundColor(.white.opacity(0.85))
+            Text("Último TX: \(tel.lastHex) • Último RX: \(controller.lastControllerResponseHex)")
+                .font(.caption.monospaced())
+                .foregroundColor(.secondary)
+            if !tel.profileMismatchReason.isEmpty {
+                Text("Incompatibilidad: \(tel.profileMismatchReason)")
+                    .font(.caption)
+                    .foregroundColor(.orange)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.06))
+        .cornerRadius(10)
     }
 
     private func testButton(_ title: String, rgb: Rgb, uiColor: Color) -> some View {
@@ -72,7 +115,7 @@ struct ManualTestView: View {
             Text(title)
                 .font(.headline)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 28)
+                .padding(.vertical, 24)
                 .background(uiColor.opacity(0.85))
                 .foregroundColor(title == "BLANCO" ? .black : .white)
                 .cornerRadius(12)

@@ -41,13 +41,13 @@ jobs:
         run: |
           mkdir -p Payload dist
           cp -R build/Release-iphoneos/SwiftAmbientPro-iPad.app Payload/
-          zip -r dist/SwiftAmbientPro-iPad-1.0.1-build2.ipa Payload/
-          shasum -a 256 dist/SwiftAmbientPro-iPad-1.0.1-build2.ipa | tee dist/SHA256.txt
+          zip -r dist/SwiftAmbientPro-iPad-1.0.2-build4.ipa Payload/
+          shasum -a 256 dist/SwiftAmbientPro-iPad-1.0.2-build4.ipa | tee dist/SHA256.txt
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SwiftAmbientPro-iPad-1.0.1-IPA
+          name: SwiftAmbientPro-iPad-1.0.2-build4-IPA
           path: dist/
 
       - name: Run SwiftPM unit tests

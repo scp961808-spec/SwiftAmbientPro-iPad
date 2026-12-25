@@ -17,11 +17,11 @@ public final class ReconnectPolicy {
     private var manualDisconnect: Bool = false
 
     public init(
-        maximumFailures: Int = 3,
+        maximumFailures: Int = 5,
         sessionLimitMs: Int64 = 90_000,
         stableConnectionMs: Int64 = 30_000,
         baseBackoffMs: Int64 = 1_000,
-        maxBackoffMs: Int64 = 15_000
+        maxBackoffMs: Int64 = 10_000
     ) {
         self.maximumFailures = max(1, maximumFailures)
         self.sessionLimitMs = max(1_000, sessionLimitMs)
@@ -72,9 +72,11 @@ public final class ReconnectPolicy {
         return !paused
     }
 
+    /// Bounded exponential backoff sequence: 1 s, 2 s, 4 s, 8 s, max 10 s (for default base=1s, max=10s).
     public func nextBackoffMs() -> Int64 {
         lock.lock(); defer { lock.unlock() }
-        let expFactor = Int64(1 << min(failures, 4))
+        let shift = max(0, min(failures - 1, 4))
+        let expFactor = Int64(1 << shift)
         return min(maxBackoffMs, baseBackoffMs * expFactor)
     }
 

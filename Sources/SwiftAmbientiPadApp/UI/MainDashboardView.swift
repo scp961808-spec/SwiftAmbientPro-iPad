@@ -29,9 +29,9 @@ struct MainDashboardView: View {
     }
 
     private var headerBar: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Swift Ambient Pro — iPad")
+                Text("Swift Ambient Pro — iPad v\(AppController.appVersion)")
                     .font(.title3.bold())
                     .foregroundColor(.white)
                 Text("Configurar únicamente con el vehículo detenido • Sin internet")
@@ -39,9 +39,9 @@ struct MainDashboardView: View {
                     .foregroundColor(.orange)
             }
             Spacer()
-            statusPill(title: "BLE", value: controller.bleState.displayName, ok: controller.bleState == .ready)
-            statusPill(title: "Micrófono", value: controller.micStatus.rawValue, ok: controller.micStatus == .running)
-            if controller.bleState == .ready {
+            statusPill(title: "BLE", value: controller.bleState.displayName, color: blePillColor)
+            statusPill(title: "Micrófono", value: controller.micStatus.rawValue, color: micPillColor)
+            if controller.bleState != .disconnected {
                 Button("Desconectar") { controller.disconnect() }
                     .buttonStyle(.bordered)
             } else {
@@ -54,10 +54,28 @@ struct MainDashboardView: View {
         .background(Color(red: 0.10, green: 0.11, blue: 0.14))
     }
 
-    private func statusPill(title: String, value: String, ok: Bool) -> some View {
+    private var blePillColor: Color {
+        switch controller.bleState {
+        case .ready: return .green
+        case .scanning, .connecting, .discovering, .initializing: return .yellow
+        case .degraded: return .red
+        case .disconnected, .suspended: return .gray
+        }
+    }
+
+    private var micPillColor: Color {
+        switch controller.micStatus {
+        case .running: return .green
+        case .requestingPermission, .starting, .noSamples: return .yellow
+        case .denied, .failed, .interrupted: return .red
+        case .stopped: return .gray
+        }
+    }
+
+    private func statusPill(title: String, value: String, color: Color) -> some View {
         HStack(spacing: 6) {
             Circle()
-                .fill(ok ? Color.green : Color.gray)
+                .fill(color)
                 .frame(width: 10, height: 10)
             Text("\(title): \(value)")
                 .font(.caption.weight(.semibold))
@@ -71,8 +89,17 @@ struct MainDashboardView: View {
 
     private var controlHomeView: some View {
         HStack(spacing: 20) {
-            // Left column: Power, mode, brightness, favorites
             VStack(alignment: .leading, spacing: 18) {
+                if let mismatch = controller.profileSelection?.mismatchReason, !mismatch.isEmpty {
+                    Text("Aviso de protocolo: \(mismatch)")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.orange.opacity(0.14))
+                        .cornerRadius(8)
+                }
+
                 HStack(spacing: 12) {
                     modeButton("Apagado", mode: .off, color: .red)
                     modeButton("Fijo", mode: .solid, color: .orange)
@@ -127,6 +154,9 @@ struct MainDashboardView: View {
                             Text("Slot actual: \(controller.musicSlotLabel) • \(controller.musicBpmText)")
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
+                            Text(controller.micDetail)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
                         }
                         Spacer()
                         RoundedRectangle(cornerRadius: 8)
@@ -146,7 +176,6 @@ struct MainDashboardView: View {
             }
             .frame(maxWidth: .infinity)
 
-            // Right column: Effect selector
             VStack(alignment: .leading, spacing: 12) {
                 Text("Efectos ambientales (\(AmbientCatalog.effects.count))")
                     .font(.headline)

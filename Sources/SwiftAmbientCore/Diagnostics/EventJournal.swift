@@ -24,6 +24,7 @@ public final class EventJournal {
     private var droppedEvents: Int64 = 0
     private var advancedEnabled: Bool = false
     private var advancedExpiresAt: Date?
+    private var isSessionCleanlyClosed: Bool = false
 
     private let encoder = JSONEncoder()
     private let isoFormatter: ISO8601DateFormatter
@@ -33,8 +34,8 @@ public final class EventJournal {
     public init(
         directoryURL: URL,
         sessionId: String = "s-\(Int.random(in: 100000...999999))",
-        appVersion: String = "1.0.1",
-        buildNumber: String = "2",
+        appVersion: String = "1.0.2",
+        buildNumber: String = "4",
         maxTotalBytes: Int64 = 50 * 1024 * 1024,
         maxSingleFileBytes: Int64 = 10 * 1024 * 1024
     ) {
@@ -85,13 +86,19 @@ public final class EventJournal {
         monotonicMs: Int64 = Int64(ProcessInfo.processInfo.systemUptime * 1000.0)
     ) {
         if severity == .info && !isAdvancedActive {
-            if code == "RGB_QUEUED" || code == "WRITE_ACCEPTED" || code == "WRITE_CONFIRMED" || code == "AUDIO_FRAME_SAMPLE" {
+            if code == "WRITE_ACCEPTED" || code == "WRITE_CONFIRMED" || code == "AUDIO_FRAME_SAMPLE" {
                 return
+            }
+            if code == "RGB_QUEUED" {
+                let kind = fields["kind"]
+                if kind == nil || kind == "RGB" || kind == "BEAT_RGB" {
+                    return
+                }
             }
         }
 
         stateLock.lock()
-        if pendingCount >= maxPendingEvents && severity != .error && severity != .fatal {
+        if pendingCount >= maxPendingEvents && severity != .warn && severity != .error && severity != .fatal {
             droppedEvents += 1
             stateLock.unlock()
             return
@@ -132,10 +139,43 @@ public final class EventJournal {
         writerQueue.sync {}
     }
 
-    public func markCleanShutdown() {
-        log(component: "SYSTEM", severity: .info, code: "SESSION_CLEAN_EXIT", message: "Cierre limpio de sesión")
+    public func markCleanShutdown(reason: String = "app_exit") {
+        stateLock.lock()
+        if isSessionCleanlyClosed {
+            stateLock.unlock()
+            flush()
+            return
+        }
+        isSessionCleanlyClosed = true
+        stateLock.unlock()
+
+        log(
+            component: "SYSTEM",
+            severity: .info,
+            code: "SESSION_CLEAN_EXIT",
+            message: "Cierre limpio de sesión",
+            fields: ["trigger": reason]
+        )
         flush()
         try? FileManager.default.removeItem(at: sessionMarkerURL)
+    }
+
+    public func markSessionResumed() {
+        stateLock.lock()
+        guard isSessionCleanlyClosed else {
+            stateLock.unlock()
+            return
+        }
+        isSessionCleanlyClosed = false
+        stateLock.unlock()
+
+        markSessionActive()
+        log(
+            component: "SYSTEM",
+            severity: .info,
+            code: "SESSION_RESUMED",
+            message: "Sesión reanudada en primer plano"
+        )
     }
 
     /// Non-blocking snapshot: briefly captures file list and byte offset of active file
